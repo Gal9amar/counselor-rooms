@@ -182,6 +182,14 @@ export default function AdminPage(){
   };
   const [queuedRequests,setQueuedRequests]=useState([]);
   const [showQueued,setShowQueued]=useState(false);
+  const FREQ_HE={daily:'יומי',weekly:'שבועי',monthly:'חודשי'};
+  const seriesText=req=>{
+    if(req.bookingType==='scatter')return 'תפזורת';
+    if(req.bookingType!=='recurring')return 'פגישה חד-פעמית';
+    const days=req.recurFrequency==='weekly'&&req.recurDays?.length?` (${req.recurDays.map(d=>DAYS_HE[d]).join(', ')})`:'';
+    const end=req.recurEndDate?`עד ${formatDateHe(toDateStr(new Date(req.recurEndDate)))}`:req.recurOccurrences?`${req.recurOccurrences} מפגשים`:'ללא הגבלה';
+    return `סדרה ${FREQ_HE[req.recurFrequency]||''}${days} · ${end}`;
+  };
   const BOOKING_TYPE_HE={single:'חד-פעמי',recurring:'קבוע',scatter:'תפזורת'};
   const [requestsError,setRequestsError]=useState(null);
   const [loadError,setLoadError]=useState(null);
@@ -532,15 +540,21 @@ export default function AdminPage(){
       startHour:req.startHour,
       endHour:req.endHour,
       note:req.note||'',
+      bookingType:req.bookingType,
+      seriesText:seriesText(req),
+      recurEndDate:req.recurEndDate?toDateStr(new Date(req.recurEndDate)):'',
+      recurOccurrences:req.recurOccurrences||'',
     });
     setEditRequestErr('');
   };
   const saveEditRequest=async()=>{
     const {id,therapistName,roomId,date,startHour,endHour,note}=editRequest;
     if(endHour<=startHour){setEditRequestErr('שעת הסיום חייבת להיות לאחר שעת ההתחלה');return;}
+    const rec=editRequest.bookingType==='recurring'?{recurEndDate:editRequest.recurEndDate||null,recurOccurrences:editRequest.recurEndDate?null:(parseInt(editRequest.recurOccurrences)||null)}:{};
+    if(rec.recurEndDate&&rec.recurEndDate<date){setEditRequestErr('תאריך הסיום חייב להיות אחרי תאריך ההתחלה');return;}
     setEditRequestSaving(true);setEditRequestErr('');
     try{
-      const updated=await updateBookingRequest(id,{therapistName,roomId,date,startHour,endHour,note:note||null});
+      const updated=await updateBookingRequest(id,{therapistName,roomId,date,startHour,endHour,note:note||null,...rec});
       setBookingRequests(p=>p.map(r=>r.id===id?{...r,...updated}:r));
       setEditRequest(null);
     }catch(e){setEditRequestErr(e.response?.data?.error||'לא הצלחנו לבצע את הפעולה. נסו שוב.');}
@@ -1244,6 +1258,7 @@ export default function AdminPage(){
                   <div>
                     <p className="font-bold text-gray-800">{req.therapistName}</p>
                     <p className="text-xs text-gray-500 mt-0.5">{formatDateHe(ds)} · {hLabel(req.startHour)}–{hLabel(req.endHour)}</p>
+                    <p className={`text-xs mt-1 font-semibold ${req.bookingType==='recurring'?'text-blue-600':'text-gray-500'}`}>{seriesText(req)}</p>
                   </div>
                   <span className="text-xs bg-orange-100 text-orange-700 font-semibold px-2.5 py-1 rounded-full">{req.room?.name||'חדר לא ידוע'}</span>
                 </div>
@@ -1350,6 +1365,23 @@ export default function AdminPage(){
                 <input className="input py-2 text-sm" placeholder="הערה (לא חובה)" value={editRequest.note}
                   onChange={e=>setEditRequest(p=>({...p,note:e.target.value}))} maxLength={200}/>
               </div>
+              {editRequest.bookingType==='recurring'&&(
+                <div className="rounded-xl bg-blue-50 border border-blue-100 p-3 space-y-2">
+                  <p className="text-xs font-semibold text-blue-700">{editRequest.seriesText}</p>
+                  <div className="flex gap-2">
+                    <div className="flex-1">
+                      <label className="block text-xs font-medium text-gray-500 mb-1">תאריך סיום הסדרה</label>
+                      <input type="date" dir="ltr" className="input py-2 text-sm" value={editRequest.recurEndDate} min={editRequest.date}
+                        onChange={e=>setEditRequest(p=>({...p,recurEndDate:e.target.value}))}/>
+                    </div>
+                    <div className="w-24">
+                      <label className="block text-xs font-medium text-gray-500 mb-1">או מפגשים</label>
+                      <input type="number" min="1" max="365" className="input py-2 text-sm" value={editRequest.recurOccurrences} disabled={!!editRequest.recurEndDate}
+                        onChange={e=>setEditRequest(p=>({...p,recurOccurrences:e.target.value}))}/>
+                    </div>
+                  </div>
+                </div>
+              )}
               {editRequestErr&&<p className="text-red-500 text-xs">{editRequestErr}</p>}
               <div className="flex gap-2 pt-1">
                 <button
@@ -1360,6 +1392,7 @@ export default function AdminPage(){
                     startHour:editRequest.startHour,
                     endHour:editRequest.endHour,
                     note:editRequest.note||null,
+                    ...(editRequest.bookingType==='recurring'?{recurEndDate:editRequest.recurEndDate||null,recurOccurrences:editRequest.recurEndDate?null:(parseInt(editRequest.recurOccurrences)||null)}:{}),
                   })}
                   disabled={editRequestSaving}
                   className="btn-primary flex-1 py-2.5 text-sm flex items-center justify-center gap-1.5">

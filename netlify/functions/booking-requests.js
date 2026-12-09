@@ -96,6 +96,7 @@ exports.handler = async (event) => {
         return err('יש לבחור תדירות מהרשימה', 400);
       if (isNaN(new Date(date))) return err('יש לבחור תאריך תקין', 400);
       if (recurEndDate != null && (typeof recurEndDate !== 'string' || isNaN(new Date(recurEndDate)))) return err('יש לבחור תאריך סיום תקין', 400);
+      if (type === 'recurring' && recurEndDate && toMidnightUTC(recurEndDate) < toMidnightUTC(date)) return err('תאריך הסיום חייב להיות אחרי תאריך ההתחלה', 400);
       if (recurOccurrences != null && !(Number.isInteger(Number(recurOccurrences)) && Number(recurOccurrences) >= 1 && Number(recurOccurrences) <= 365))
         return err('מספר המפגשים לא תקין', 400);
       if (recurDays != null && !(Array.isArray(recurDays) && recurDays.length <= 7 && recurDays.every(d => Number.isInteger(d) && d >= 0 && d <= 6)))
@@ -193,7 +194,9 @@ exports.handler = async (event) => {
     if (httpMethod === 'PATCH' && isIdPath) {
       if (!checkAdmin(headers)) return err('Unauthorized', 401);
       const id = parseInt(lastPart);
-      const { status, therapistName, roomId, date, startHour, endHour, note } = JSON.parse(body || '{}');
+      const { status, therapistName, roomId, date, startHour, endHour, note, recurEndDate: endOverride, recurOccurrences: occOverride } = JSON.parse(body || '{}');
+      if (endOverride != null && (typeof endOverride !== 'string' || isNaN(new Date(endOverride)))) return err('יש לבחור תאריך סיום תקין', 400);
+      if (occOverride != null && !(Number.isInteger(Number(occOverride)) && Number(occOverride) >= 1 && Number(occOverride) <= 365)) return err('מספר המפגשים לא תקין', 400);
 
       if (status === 'approved') {
         const reqRecord = await prisma.bookingRequest.findUnique({ where: { id } });
@@ -215,15 +218,20 @@ exports.handler = async (event) => {
 
         // אישור שיבוץ חוזר
         if (reqRecord.bookingType === 'recurring' && reqRecord.recurFrequency) {
-          const startDateStr = toDateStr(reqRecord.date);
-          const endDateStr = reqRecord.recurEndDate ? toDateStr(reqRecord.recurEndDate) : null;
+          const startDateStr = toDateStr(finalDate);
+          // Admin may override the series end (date and/or number of sessions); an override of either replaces both.
+          const hasEndOverride = endOverride !== undefined || occOverride !== undefined;
+          const finalEndStr = hasEndOverride ? (endOverride || null) : (reqRecord.recurEndDate ? toDateStr(reqRecord.recurEndDate) : null);
+          const finalOcc = hasEndOverride ? (occOverride ? parseInt(occOverride) : null) : (reqRecord.recurOccurrences || null);
+          const endDateStr = finalEndStr;
+          if (endDateStr && toMidnightUTC(endDateStr) < toMidnightUTC(startDateStr)) return err('תאריך הסיום חייב להיות אחרי תאריך ההתחלה', 400);
 
           const dates = generateDates({
             frequency: reqRecord.recurFrequency,
             daysOfWeek: reqRecord.recurDays || [],
             startDate: startDateStr,
             endDate: endDateStr,
-            occurrences: reqRecord.recurOccurrences || null,
+            occurrences: finalOcc,
           });
           if (dates.length === 0) return err('לא נמצאו תאריכים בטווח שנבחר. בדקו את הגדרות הסדרה', 400);
 
@@ -258,7 +266,7 @@ exports.handler = async (event) => {
               daysOfWeek: reqRecord.recurDays || [],
               startDate: toMidnightUTC(startDateStr),
               endDate: endDateStr ? toMidnightUTC(endDateStr) : null,
-              occurrences: reqRecord.recurOccurrences || null,
+              occurrences: finalOcc,
             },
           });
           await prisma.scheduleSlot.createMany({
@@ -327,6 +335,8 @@ exports.handler = async (event) => {
       if (startHour != null) dataToUpdate.startHour = parseInt(startHour);
       if (endHour != null) dataToUpdate.endHour = parseInt(endHour);
       if (note !== undefined) dataToUpdate.note = note;
+      if (endOverride !== undefined) dataToUpdate.recurEndDate = endOverride ? new Date(endOverride + 'T00:00:00Z') : null;
+      if (occOverride !== undefined) dataToUpdate.recurOccurrences = occOverride ? parseInt(occOverride) : null;
 
       const updated = await prisma.bookingRequest.update({
         where: { id },
