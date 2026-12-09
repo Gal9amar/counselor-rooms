@@ -77,6 +77,7 @@ function toDateStr(d) {
 function generateDates({ frequency, daysOfWeek, startDate, endDate, occurrences }) {
   const dates = [];
   const start = toMidnightUTC(startDate);
+  if (isNaN(start)) return [];
   const end = endDate ? toMidnightUTC(endDate) : null;
   const maxOccurrences = occurrences || 365;
   const fiveYears = new Date(start);

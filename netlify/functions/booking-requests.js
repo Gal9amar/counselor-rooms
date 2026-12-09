@@ -96,7 +96,7 @@ exports.handler = async (event) => {
         return err('יש לבחור תדירות מהרשימה', 400);
       if (isNaN(new Date(date))) return err('יש לבחור תאריך תקין', 400);
       if (recurEndDate != null && (typeof recurEndDate !== 'string' || isNaN(new Date(recurEndDate)))) return err('יש לבחור תאריך סיום תקין', 400);
-      if (type === 'recurring' && recurEndDate && toMidnightUTC(recurEndDate) < toMidnightUTC(date)) return err('תאריך הסיום חייב להיות אחרי תאריך ההתחלה', 400);
+      if (type === 'recurring' && recurEndDate && toMidnightUTC(recurEndDate) < toMidnightUTC(date)) return err('תאריך הסיום לא יכול להיות לפני תאריך ההתחלה', 400);
       if (recurOccurrences != null && !(Number.isInteger(Number(recurOccurrences)) && Number(recurOccurrences) >= 1 && Number(recurOccurrences) <= 365))
         return err('מספר המפגשים לא תקין', 400);
       if (recurDays != null && !(Array.isArray(recurDays) && recurDays.length <= 7 && recurDays.every(d => Number.isInteger(d) && d >= 0 && d <= 6)))
@@ -195,8 +195,10 @@ exports.handler = async (event) => {
       if (!checkAdmin(headers)) return err('Unauthorized', 401);
       const id = parseInt(lastPart);
       const { status, therapistName, roomId, date, startHour, endHour, note, recurEndDate: endOverride, recurOccurrences: occOverride } = JSON.parse(body || '{}');
-      if (endOverride != null && (typeof endOverride !== 'string' || isNaN(new Date(endOverride)))) return err('יש לבחור תאריך סיום תקין', 400);
-      if (occOverride != null && !(Number.isInteger(Number(occOverride)) && Number(occOverride) >= 1 && Number(occOverride) <= 365)) return err('מספר המפגשים לא תקין', 400);
+      const isYmd = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(new Date(v + 'T00:00:00Z'));
+      if (date != null && !isYmd(date)) return err('יש לבחור תאריך תקין', 400);
+      if (endOverride != null && !isYmd(endOverride)) return err('יש לבחור תאריך סיום תקין', 400);
+      if (occOverride != null && !(typeof occOverride === 'number' && Number.isInteger(occOverride) && occOverride >= 1 && occOverride <= 365)) return err('מספר המפגשים לא תקין', 400);
 
       if (status === 'approved') {
         const reqRecord = await prisma.bookingRequest.findUnique({ where: { id } });
@@ -224,7 +226,7 @@ exports.handler = async (event) => {
           const finalEndStr = hasEndOverride ? (endOverride || null) : (reqRecord.recurEndDate ? toDateStr(reqRecord.recurEndDate) : null);
           const finalOcc = hasEndOverride ? (occOverride ? parseInt(occOverride) : null) : (reqRecord.recurOccurrences || null);
           const endDateStr = finalEndStr;
-          if (endDateStr && toMidnightUTC(endDateStr) < toMidnightUTC(startDateStr)) return err('תאריך הסיום חייב להיות אחרי תאריך ההתחלה', 400);
+          if (endDateStr && toMidnightUTC(endDateStr) < toMidnightUTC(startDateStr)) return err('תאריך הסיום לא יכול להיות לפני תאריך ההתחלה', 400);
 
           const dates = generateDates({
             frequency: reqRecord.recurFrequency,
@@ -234,6 +236,7 @@ exports.handler = async (event) => {
             occurrences: finalOcc,
           });
           if (dates.length === 0) return err('לא נמצאו תאריכים בטווח שנבחר. בדקו את הגדרות הסדרה', 400);
+          if (dates.length > 366) return err('הסדרה גדולה מדי. יש לקצר את תאריך הסיום או לצמצם את מספר המפגשים', 400);
 
           // בדיקת חפיפות לכל התאריכים
           const overlapping = await prisma.scheduleSlot.findMany({

@@ -551,7 +551,7 @@ export default function AdminPage(){
     const {id,therapistName,roomId,date,startHour,endHour,note}=editRequest;
     if(endHour<=startHour){setEditRequestErr('שעת הסיום חייבת להיות לאחר שעת ההתחלה');return;}
     const rec=editRequest.bookingType==='recurring'?{recurEndDate:editRequest.recurEndDate||null,recurOccurrences:editRequest.recurEndDate?null:(parseInt(editRequest.recurOccurrences)||null)}:{};
-    if(rec.recurEndDate&&rec.recurEndDate<date){setEditRequestErr('תאריך הסיום חייב להיות אחרי תאריך ההתחלה');return;}
+    if(rec.recurEndDate&&rec.recurEndDate<date){setEditRequestErr('תאריך הסיום לא יכול להיות לפני תאריך ההתחלה');return;}
     setEditRequestSaving(true);setEditRequestErr('');
     try{
       const updated=await updateBookingRequest(id,{therapistName,roomId,date,startHour,endHour,note:note||null,...rec});
