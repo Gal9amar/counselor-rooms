@@ -1,5 +1,5 @@
 const prisma = require('./lib/prisma');
-const { ok, err, cors, checkAdmin } = require('./lib/helpers');
+const { ok, err, cors, checkAdmin, publicCache } = require('./lib/helpers');
 const { sendTestEmail } = require('./lib/email');
 
 // Admin-only app settings. Currently one key: the booking-request notification address.
@@ -17,6 +17,16 @@ function validEmail(v) {
   return v.length <= 254 && !/[\s,;<>"'\\()\[\]]/.test(v) && v.split('@')[0].length <= 64 && EMAIL_RE.test(v);
 }
 
+// Calendar: last year open to everyone in the per-room date picker. One global value (all rooms).
+// GET is public (the schedule page needs it), PUT is admin-only. The value is not personal data.
+const YEAR_KEY = 'calendarMaxYear';
+const MAX_AHEAD = 10;
+async function readYear() {
+  const row = await prisma.appSetting.findUnique({ where: { key: YEAR_KEY }, select: { value: true } });
+  const n = row ? parseInt(row.value, 10) : NaN;
+  return { maxYear: Number.isInteger(n) ? n : null };
+}
+
 const envFallback = () => !!(process.env.BOOKING_NOTIFY_EMAIL || '').trim();
 async function readState() {
   const row = await prisma.appSetting.findUnique({ where: { key: KEY }, select: { value: true } });
@@ -31,9 +41,18 @@ let lastTestAt = 0;
 exports.handler = async (event) => {
   if (event.httpMethod === 'OPTIONS') return cors();
   const { httpMethod, path, body, headers } = event;
-  if (!checkAdmin(headers)) return fail('Unauthorized', 401);
-
   const lastPart = (path || '').split('/').filter(Boolean).pop();
+
+  if (lastPart === 'calendar' && httpMethod === 'GET') {
+    try {
+      return ok(await readYear(), 200, publicCache(headers));
+    } catch (e) {
+      console.error('settings error:', e.code || e.name);
+      return fail('שגיאת שרת, נסו שוב', 500);
+    }
+  }
+
+  if (!checkAdmin(headers)) return fail('Unauthorized', 401);
 
   try {
     if (lastPart === 'settings') {
@@ -53,6 +72,17 @@ exports.handler = async (event) => {
         return respond(await readState());
       }
       return fail('Method not allowed', 405);
+    }
+
+    if (lastPart === 'calendar') {
+      if (httpMethod !== 'PUT') return fail('Method not allowed', 405);
+      let parsed;
+      try { parsed = JSON.parse(body || '{}'); } catch { return fail('בקשה לא תקינה', 400); }
+      const y = parsed && parsed.maxYear;
+      const cur = new Date().getFullYear();
+      if (!Number.isInteger(y) || y < cur || y > cur + MAX_AHEAD) return fail('שנה לא תקינה', 400);
+      await prisma.appSetting.upsert({ where: { key: YEAR_KEY }, update: { value: String(y) }, create: { key: YEAR_KEY, value: String(y) } });
+      return respond(await readYear());
     }
 
     if (lastPart === 'test-email') {

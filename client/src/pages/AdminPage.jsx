@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import useAdmin from '../hooks/useAdmin';
 import RouteError from '../components/RouteError';
 import NotifyEmailCard from '../components/NotifyEmailCard';
+import OpenYearCard from '../components/OpenYearCard';
 import { loginAdmin, logoutAdmin } from '../services/adminAuth';
 import {
   getRooms, addRoom, updateRoom, deleteRoom, reorderRooms,
@@ -1222,6 +1223,7 @@ export default function AdminPage(){
 
       {tab==='requests'&&(
         <div className="space-y-3">
+          <OpenYearCard/>
           <NotifyEmailCard/>
           <div className="flex items-center justify-between mb-2">
             <p className="text-sm text-gray-500">{requestsLoading?'טוען...':requestsError?'':bookingRequests.length===0?'אין בקשות ממתינות':`${bookingRequests.length} בקשות ממתינות לאישור`}</p>

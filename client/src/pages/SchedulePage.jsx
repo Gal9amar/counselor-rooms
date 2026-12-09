@@ -1,10 +1,10 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { useLocation } from 'react-router-dom';
-import { getRooms, getTherapists, getSchedule, bookSlot, bookRecurring, clearSlot, getRoomNotes } from '../services/api';
+import { getRooms, getTherapists, getSchedule, bookSlot, bookRecurring, clearSlot, getRoomNotes, getCalendarYear } from '../services/api';
 import useAdmin from '../hooks/useAdmin';
 import RouteError from '../components/RouteError';
 import { handleAdminDenied, ADMIN_ONLY_MESSAGE } from '../services/adminAuth';
-import { ChevronLeft, ChevronRight, Plus, RefreshCw, X, Repeat2, AlertTriangle, Trash2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, RefreshCw, X, Repeat2, AlertTriangle, Trash2 } from 'lucide-react';
 
 const DAYS_HE = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
 const DAYS_SHORT = ['א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ש'];
@@ -147,6 +147,7 @@ export default function SchedulePage() {
   const [selectedDate, setSelectedDate] = useState(null);
   const [daySlots, setDaySlots] = useState([]);
   const [years, setYears] = useState([currentYear]);
+  const [openMaxYear, setOpenMaxYear] = useState(currentYear); // set by admin in the admin panel (all rooms)
   const [filterYear, setFilterYear] = useState(currentYear);
   const [filterMonth, setFilterMonth] = useState(null);
   const [startHour, setStartHour] = useState(null);
@@ -180,6 +181,11 @@ export default function SchedulePage() {
     // 4 months: current + 3
     const _endMonth = new Date(_y, _m+4, 0); // last day of month+3
     const _to = `${_endMonth.getFullYear()}-${String(_endMonth.getMonth()+1).padStart(2,'0')}-${String(_endMonth.getDate()).padStart(2,'0')}`;
+    getCalendarYear().then(c => {
+      const my = Math.max(currentYear, c?.maxYear || currentYear);
+      setOpenMaxYear(my);
+      setYears(p => { const set = new Set([...p, ...Array.from({length: my - currentYear + 1}, (_, i) => currentYear + i)]); return [...set].sort((a,b)=>a-b); });
+    }).catch(() => {});
     Promise.all([getRooms(), getTherapists(), getSchedule({from:_from, to:_to})]).then(([r, t, s]) => {
       const sorted = [...r].sort((a, b) => (parseInt(a.name.replace(/\D/g, '')) || 0) - (parseInt(b.name.replace(/\D/g, '')) || 0));
       setRooms(sorted); setTherapists(t); setAllSlots(s); setLoading(false);
@@ -197,7 +203,7 @@ export default function SchedulePage() {
   const handleSelectRoom = async (room) => {
     setSelectedRoom(room); setStep('date'); setSelectedDate(null);
     const [s, notes] = await Promise.all([
-      getSchedule({ roomId: room.id, from: `${currentYear}-01-01`, to: `${currentYear}-12-31` }),
+      getSchedule({ roomId: room.id, from: `${currentYear}-01-01`, to: `${openMaxYear}-12-31` }),
       getRoomNotes(room.id),
     ]);
     setAllSlots(s);
@@ -207,12 +213,6 @@ export default function SchedulePage() {
     setSelectedDate(ds); setStep('hour'); setStartHour(null); setEndHour(''); setBookError(''); setIsRecurring(false);
     const s = await getSchedule({ roomId: selectedRoom.id, date: ds });
     setDaySlots(s);
-  };
-  const handleAddYear = async () => {
-    const ny = Math.max(...years) + 1;
-    setYears(p => [...p, ny]); setFilterYear(ny); setFilterMonth(null);
-    const s = await getSchedule({ roomId: selectedRoom.id, from: `${ny}-01-01`, to: `${ny}-12-31` });
-    setAllSlots(p => [...p, ...s]);
   };
   const handleAddPastYear = async () => {
     const py = Math.min(...years) - 1;
@@ -512,9 +512,6 @@ export default function SchedulePage() {
               <span className="text-sm font-semibold text-gray-700">נקודה ירוקה — יש שיבוצים באותו יום</span>
             </div>
           </div>
-            <button onClick={handleAddYear} className="btn-secondary flex items-center gap-1.5 text-sm px-3 py-2 whitespace-nowrap">
-              <Plus size={15} /> הוספת שנה ({Math.max(...years) + 1})
-            </button>
           </div>
           <div className="flex gap-2 mb-5 flex-wrap">
             <div className="flex items-center bg-gray-100 rounded-xl p-1 gap-0.5">

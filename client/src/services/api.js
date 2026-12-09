@@ -42,6 +42,8 @@ try {
 // Settings (admin only)
 export const getSettings = () => api.get('/settings').then((r) => r.data);
 export const updateSettings = (notifyEmail) => api.put('/settings', { notifyEmail }).then((r) => r.data);
+export const getCalendarYear = () => api.get('/settings/calendar').then((r) => r.data);
+export const setCalendarYear = (maxYear) => api.put('/settings/calendar', { maxYear }).then((r) => r.data);
 export const sendTestEmail = () => api.post('/settings/test-email').then((r) => r.data);
 
 // Rooms
