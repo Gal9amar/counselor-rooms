@@ -373,6 +373,7 @@ export default function NewBookingPage() {
 
   const handleSelectDate = async (ds) => {
     setSelectedDate(ds);
+    setRecurEndDate(prev => (prev && prev < ds ? '' : prev)); // never keep an end date that is before the new start
     setCalStep('hours');
     setStartHour(null); setEndHour(''); setError('');
     const s = await getScheduleSilent({ roomId: parseInt(roomId), date: ds });
@@ -420,6 +421,7 @@ export default function NewBookingPage() {
         if (recurFrequency === 'weekly' && recurDays.length === 0) { setError('יש לבחור לפחות יום אחד'); return; }
         if (recurEndMode === 'occurrences' && (!recurOccurrences || recurOccurrences < 1)) { setError('יש להזין מספר מפגשים'); return; }
         if (recurEndMode === 'date' && !recurEndDate) { setError('יש לבחור תאריך סיום'); return; }
+        if (recurEndMode === 'date' && recurEndDate < selectedDate) { setError('תאריך הסיום לא יכול להיות לפני תאריך ההתחלה'); return; }
       }
       setSaving(true);
       try {

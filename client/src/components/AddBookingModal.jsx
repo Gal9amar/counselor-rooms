@@ -261,6 +261,7 @@ export default function AddBookingModal({ room, therapists, onClose, onSuccess }
   // Handlers
   const handleSelectDate = async (ds) => {
     setSelectedDate(ds);
+    setRecurEndDate(prev => (prev && prev < ds ? '' : prev)); // never keep an end date that is before the new start
     setStep('hour');
     setStartHour(null);
     setEndHour('');
@@ -287,6 +288,7 @@ export default function AddBookingModal({ room, therapists, onClose, onSuccess }
       if (recurFrequency === 'weekly' && recurDays.length === 0) { setBookError('יש לבחור לפחות יום אחד'); setBooking(false); return; }
       if (recurEndMode === 'occurrences' && (!recurOccurrences || recurOccurrences < 1)) { setBookError('יש להזין מספר מפגשים'); setBooking(false); return; }
       if (recurEndMode === 'date' && !recurEndDate) { setBookError('יש לבחור תאריך סיום'); setBooking(false); return; }
+      if (recurEndMode === 'date' && recurEndDate < selectedDate) { setBookError('תאריך הסיום לא יכול להיות לפני תאריך ההתחלה'); setBooking(false); return; }
       try {
         const result = await bookRecurringSilent({
           roomId: room.id,
